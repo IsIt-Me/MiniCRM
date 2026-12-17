@@ -1,0 +1,38 @@
+# Каталоги сборки Qt Creator / qmake
+build/
+build-*/
+debug/
+release/
+Debug/
+Release/
+
+# Пользовательские настройки Qt Creator
+*.user
+*.user.*
+*.autosave
+.qtcreator/
+
+# Артефакты сборки
+*.o
+*.obj
+moc_*
+qrc_*
+ui_*
+Makefile*
+.qmake.stash
+*.exe
+*.dll
+*.so
+*.so.*
+*.dylib
+*.pdb
+*.ilk
+
+# Файлы, создаваемые программой
+history.txt
+log.txt
+clients.json
+
+build-*/
+dist/
+src/localpostgresconfig.h

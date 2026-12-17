@@ -1,0 +1,13 @@
+lastDays,firstDays,count90,segment
+2,13,2,new
+5,29,3,new
+11,36,2,new
+4,210,3,regular
+25,180,5,regular
+40,400,3,regular
+93,130,0,inactive
+84,540,1,inactive
+300,700,0,inactive
+9,52,2,other
+44,300,1,other
+74,105,1,other

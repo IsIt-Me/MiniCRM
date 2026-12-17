@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "source": "synthetic-demo",
+  "tree": {
+    "feature": "lastDays",
+    "threshold": 75,
+    "left": {
+      "feature": "firstDays",
+      "threshold": 37.5,
+      "left": {
+        "label": "new"
+      },
+      "right": {
+        "feature": "count90",
+        "threshold": 2.5,
+        "left": {
+          "label": "other"
+        },
+        "right": {
+          "label": "regular"
+        }
+      }
+    },
+    "right": {
+      "label": "inactive"
+    }
+  }
+}

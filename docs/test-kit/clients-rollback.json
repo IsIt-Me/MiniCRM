@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "clients": [
+    {
+      "name": "Демо 7K42 Маркер отката",
+      "phone": "",
+      "email": "minicrm-7k42-rollback@example.com",
+      "company": "Причал",
+      "notes": "Карточка без заказов, контакт только по email.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": []
+    },
+    {
+      "name": "Демо 7K42 Анна Ветрова",
+      "phone": "+1 202 555 0142",
+      "email": "minicrm-7k42-1@example.com",
+      "company": "Север",
+      "notes": "Вымышленная запись для проверки MiniCRM.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": [
+        {
+          "date": "2026-07-07",
+          "description": "Подбор оборудования",
+          "amount": 12000
+        },
+        {
+          "date": "2026-10-02",
+          "description": "Обновление склада",
+          "amount": 21500
+        },
+        {
+          "date": "2026-12-01",
+          "description": "Поставка комплектующих",
+          "amount": 16500
+        }
+      ]
+    }
+  ]
+}

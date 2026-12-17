@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "clients": [
+    {
+      "name": "Демо 7K42 Анна Ветрова",
+      "phone": "+1 202 555 0142",
+      "email": "minicrm-7k42-1@example.com",
+      "company": "Север",
+      "notes": "Вымышленная запись для проверки MiniCRM.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": [
+        {
+          "date": "2026-07-07",
+          "description": "Подбор оборудования",
+          "amount": 12000
+        },
+        {
+          "date": "2026-10-02",
+          "description": "Обновление склада",
+          "amount": 21500
+        },
+        {
+          "date": "2026-12-01",
+          "description": "Поставка комплектующих",
+          "amount": 16500
+        }
+      ]
+    },
+    {
+      "name": "Демо 7K42 Илья Лебедев",
+      "phone": "+1 202 555 0143",
+      "email": "minicrm-7k42-2@example.com",
+      "company": "Маяк",
+      "notes": "Вымышленная запись для проверки MiniCRM.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": [
+        {
+          "date": "2026-08-03",
+          "description": "Настройка рабочего места",
+          "amount": 4500
+        },
+        {
+          "date": "2026-10-17",
+          "description": "Комплект кабелей",
+          "amount": 2300
+        },
+        {
+          "date": "2026-11-19",
+          "description": "Абонентское обслуживание",
+          "amount": 9500
+        },
+        {
+          "date": "2026-12-09",
+          "description": "Настройка сети",
+          "amount": 6600
+        }
+      ]
+    },
+    {
+      "name": "Демо 7K42 Марина Орлова",
+      "phone": "+1 202 555 0144",
+      "email": "minicrm-7k42-3@example.com",
+      "company": "Горизонт",
+      "notes": "Вымышленная запись для проверки MiniCRM.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": [
+        {
+          "date": "2026-08-12",
+          "description": "Поставка монитора",
+          "amount": 18990
+        },
+        {
+          "date": "2026-11-06",
+          "description": "Диагностика",
+          "amount": 2500
+        },
+        {
+          "date": "2026-12-03",
+          "description": "Консультация",
+          "amount": 3000
+        }
+      ]
+    },
+    {
+      "name": "Демо 7K42 Роман Соколов",
+      "phone": "+1 202 555 0145",
+      "email": "minicrm-7k42-4@example.com",
+      "company": "Кедр",
+      "notes": "Вымышленная запись для проверки MiniCRM.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": [
+        {
+          "date": "2026-08-24",
+          "description": "Расходные материалы",
+          "amount": 1380
+        },
+        {
+          "date": "2026-10-09",
+          "description": "Доставка заказа",
+          "amount": 800
+        },
+        {
+          "date": "2026-12-06",
+          "description": "Замена оборудования",
+          "amount": 24000
+        }
+      ]
+    },
+    {
+      "name": "Демо 7K42 Вера Белова",
+      "phone": "+1 202 555 0146",
+      "email": "minicrm-7k42-5@example.com",
+      "company": "Полюс",
+      "notes": "Вымышленная запись для проверки MiniCRM.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": [
+        {
+          "date": "2026-10-25",
+          "description": "Монтаж",
+          "amount": 7200
+        },
+        {
+          "date": "2026-12-12",
+          "description": "Расширенная поддержка",
+          "amount": 11200
+        }
+      ]
+    },
+    {
+      "name": "Демо 7K42 Олег Речной",
+      "phone": "",
+      "email": "minicrm-7k42-6@example.com",
+      "company": "Причал",
+      "notes": "Карточка без заказов, контакт только по email.",
+      "created": "2026-07-01T10:00:00Z",
+      "orders": []
+    }
+  ]
+}
