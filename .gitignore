@@ -34,5 +34,4 @@ log.txt
 clients.json
 
 build-*/
-dist/
 src/localpostgresconfig.h
