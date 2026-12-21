@@ -1,5 +1,6 @@
 #include "client.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,12 +13,43 @@ const int kFormatVersion = 1;
 
 // ----------------------------- Order -----------------------------
 
+QString orderStatusKey(OrderStatus status)
+{
+    switch (status) {
+    case OrderStatus::InProgress: return QStringLiteral("in_progress");
+    case OrderStatus::Completed: return QStringLiteral("completed");
+    case OrderStatus::Cancelled: return QStringLiteral("cancelled");
+    }
+    return QStringLiteral("in_progress");
+}
+
+QString orderStatusLabel(OrderStatus status)
+{
+    switch (status) {
+    case OrderStatus::InProgress: return QCoreApplication::translate("OrderStatus", "В работе");
+    case OrderStatus::Completed: return QCoreApplication::translate("OrderStatus", "Выполнен");
+    case OrderStatus::Cancelled: return QCoreApplication::translate("OrderStatus", "Отменён");
+    }
+    return {};
+}
+
+OrderStatus orderStatusFromKey(const QString &key)
+{
+    if (key.isEmpty() || key == QStringLiteral("completed"))
+        return OrderStatus::Completed;
+    if (key == QStringLiteral("cancelled"))
+        return OrderStatus::Cancelled;
+    // Do not count unrecognized future statuses as completed revenue.
+    return OrderStatus::InProgress;
+}
+
 QJsonObject Order::toJson() const
 {
     QJsonObject obj;
     obj["date"] = date.toString(Qt::ISODate);
     obj["description"] = description;
     obj["amount"] = amount;
+    obj["status"] = orderStatusKey(status);
     return obj;
 }
 
@@ -27,6 +59,9 @@ Order Order::fromJson(const QJsonObject &obj)
     o.date = QDate::fromString(obj["date"].toString(), Qt::ISODate);
     o.description = obj["description"].toString();
     o.amount = obj["amount"].toDouble();
+    const auto status = obj.value(QStringLiteral("status"));
+    o.status = status.isUndefined() || status.isString()
+        ? orderStatusFromKey(status.toString()) : OrderStatus::InProgress;
     return o;
 }
 

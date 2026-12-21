@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MiniCRM
+Comment=Client records and orders
+Comment[ru]=Карточки клиентов и заказы
+Exec=/usr/bin/MiniCRM
+Icon=minicrm
+Terminal=false
+Categories=Office;

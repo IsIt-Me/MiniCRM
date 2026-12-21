@@ -125,6 +125,8 @@ private:
     QTabWidget *m_tabs = nullptr;
     QListView *m_listView = nullptr;
     QLabel *m_detailsLabel = nullptr;
+    QLabel *m_ordersLabel = nullptr;
+    QTabWidget *m_dossierTabs = nullptr;
     QWidget *m_clientForm = nullptr;
     QWidget *m_clientDetails = nullptr;
 

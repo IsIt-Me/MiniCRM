@@ -20,38 +20,53 @@ OrderChartWidget::OrderChartWidget(QWidget *parent)
 
 void OrderChartWidget::setClients(const QVector<Client> &clients, QDate today)
 {
-    QDate latest;
+    QDate latest, latestRevenue;
     m_today = today;
     m_currentMonthHasFutureDates = false;
     m_monthlyCounts.clear();
+    const auto contributesRevenue = [today](const Order &order) {
+        return order.status == OrderStatus::Completed && today.isValid() && order.date <= today
+            && std::isfinite(order.amount);
+    };
     for (const Client &client : clients) {
         for (const Order &order : client.orders) {
-            if (order.date.isValid() && (!latest.isValid() || order.date > latest))
+            if (!order.date.isValid() || order.status == OrderStatus::Cancelled)
+                continue;
+            if (!latest.isValid() || order.date > latest)
                 latest = order.date;
+            if (contributesRevenue(order) && (!latestRevenue.isValid() || order.date > latestRevenue))
+                latestRevenue = order.date;
             if (today.isValid() && order.date > today && order.date.year() == today.year()
                 && order.date.month() == today.month())
                 m_currentMonthHasFutureDates = true;
-            if (today.isValid() && order.date.isValid() && order.date <= today)
+            if (today.isValid() && order.date <= today)
                 ++m_monthlyCounts[QDate(order.date.year(), order.date.month(), 1)];
         }
     }
 
     m_counts.fill(0);
     m_amounts.fill(0);
-    m_firstMonth = latest.isValid()
-        ? QDate(latest.year(), latest.month(), 1).addMonths(1 - MonthCount)
-        : QDate();
-    if (m_firstMonth.isValid()) {
-        for (const Client &client : clients) {
-            for (const Order &order : client.orders) {
-                if (!order.date.isValid() || order.date < m_firstMonth)
-                    continue;
-                const int month = (order.date.year() - m_firstMonth.year()) * 12
-                    + order.date.month() - m_firstMonth.month();
-                if (month >= 0 && month < MonthCount) {
-                    ++m_counts[month];
-                    m_amounts[month] += order.amount;
-                }
+    const auto firstMonthFor = [](QDate last) {
+        return last.isValid() ? QDate(last.year(), last.month(), 1).addMonths(1 - MonthCount) : QDate();
+    };
+    m_firstMonth = firstMonthFor(latest);
+    m_revenueFirstMonth = firstMonthFor(latestRevenue);
+    const auto monthIndex = [](QDate first, QDate date) {
+        return first.isValid() && date >= first
+            ? (date.year() - first.year()) * 12 + date.month() - first.month()
+            : -1;
+    };
+    for (const Client &client : clients) {
+        for (const Order &order : client.orders) {
+            if (!order.date.isValid() || order.status == OrderStatus::Cancelled)
+                continue;
+            const int countMonth = monthIndex(m_firstMonth, order.date);
+            if (countMonth >= 0 && countMonth < MonthCount)
+                ++m_counts[countMonth];
+            if (contributesRevenue(order)) {
+                const int revenueMonth = monthIndex(m_revenueFirstMonth, order.date);
+                if (revenueMonth >= 0 && revenueMonth < MonthCount)
+                    m_amounts[revenueMonth] += order.amount;
             }
         }
     }
@@ -164,15 +179,17 @@ void OrderChartWidget::paintEvent(QPaintEvent *)
 
     painter.setPen(QPen(palette().color(QPalette::Text)));
     const bool forecast = showingForecast();
-    if (!m_firstMonth.isValid() && !forecast) {
-        painter.drawText(rect(), Qt::AlignCenter, tr("В базе пока нет заказов"));
+    const bool amount = m_metric == Metric::Amount;
+    const QDate baseMonth = amount ? m_revenueFirstMonth : m_firstMonth;
+    if (!baseMonth.isValid() && !forecast) {
+        painter.drawText(rect(), Qt::AlignCenter,
+                         amount ? tr("Нет выполненных заказов к текущей дате") : tr("В базе пока нет заказов"));
     } else {
-        const bool amount = m_metric == Metric::Amount;
         const bool withDollars = amount && CurrencyAmount::validRate(m_rublesPerDollar);
         const QRectF plot = QRectF(rect()).adjusted(20, withDollars ? 50 : 32, -20, -32);
         const int slotsCount = MonthCount + (forecast ? 2 : 0);
         const qreal slotWidth = plot.width() / slotsCount;
-        const QDate firstMonth = forecast ? m_forecast->targetMonth.addMonths(-MonthCount - 1) : m_firstMonth;
+        const QDate firstMonth = forecast ? m_forecast->targetMonth.addMonths(-MonthCount - 1) : baseMonth;
         QVector<double> values;
         values.reserve(slotsCount);
         for (int i = 0; i < slotsCount; ++i) {

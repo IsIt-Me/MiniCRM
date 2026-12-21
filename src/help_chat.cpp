@@ -1,4 +1,5 @@
 #include "help_chat.h"
+#include "adminsettings.h"
 #include "help_knowledge.h"
 
 #include <QCoreApplication>
@@ -24,7 +25,7 @@ QString helpTr(const char *text)
     return QCoreApplication::translate("HelpChat", text);
 }
 
-QByteArray makeBody(const QString &question, const QVector<HelpTopic> &topics, const QString &earlierQuestion)
+QByteArray makeBody(const QString &question, const QVector<HelpTopic> &topics, const QString &earlierQuestion, const QString &model)
 {
     QJsonArray sources;
     QJsonArray allowed{QStringLiteral("none")};
@@ -59,7 +60,7 @@ QByteArray makeBody(const QString &question, const QVector<HelpTopic> &topics, c
         {QStringLiteral("additionalProperties"), false}
     };
     return QJsonDocument(QJsonObject{
-        {QStringLiteral("model"), QStringLiteral("qwen3.5:4b")},
+        {QStringLiteral("model"), model},
         {QStringLiteral("stream"), false},
         {QStringLiteral("think"), false},
         {QStringLiteral("keep_alive"), QStringLiteral("5m")},
@@ -81,7 +82,7 @@ class HelpChat final : public QWidget
 public:
     HelpChat(QWidget *parent, quint16 port)
         : QWidget(parent), m_endpoint(QStringLiteral("http://127.0.0.1:%1/api/chat").arg(port)),
-          m_guide(bundledUserGuide())
+          m_usesAdminSettings(port == 11434), m_guide(bundledUserGuide())
     {
         m_net.setProxy(QNetworkProxy(QNetworkProxy::NoProxy));
         auto *layout = new QVBoxLayout(this);
@@ -225,11 +226,23 @@ private:
             return;
         }
 
-        QNetworkRequest request(m_endpoint);
+        QUrl endpoint = m_endpoint;
+        QString model = QStringLiteral("qwen3.5:4b");
+        if (m_usesAdminSettings) {
+            if (const auto config = AdminSettings::ollama()) {
+                endpoint = config->endpoint;
+                QString prefix = endpoint.path();
+                while (prefix.endsWith(u'/'))
+                    prefix.chop(1);
+                endpoint.setPath(prefix + QStringLiteral("/api/chat"));
+                model = config->model;
+            }
+        }
+        QNetworkRequest request(endpoint);
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         auto *reply = m_net.post(request, makeBody(question, topics,
-            isHelpFollowUp(question) ? m_previousQuestion : QString{}));
+            isHelpFollowUp(question) ? m_previousQuestion : QString{}, model));
         m_reply = reply;
         m_status->setText(helpTr("Qwen ищет ответ в руководстве…"));
         update();
@@ -252,7 +265,7 @@ private:
             const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (code != 200 || reply->error() != QNetworkReply::NoError) {
                 fallback(topics.first(), question, code == 404
-                    ? helpTr("Модель qwen3.5:4b не найдена. Скачайте её: ollama pull qwen3.5:4b")
+                    ? helpTr("Выбранная модель не найдена. Установите её на сервере Ollama через ollama pull.")
                     : helpTr("Локальная Ollama недоступна или не смогла обработать запрос."));
                 return;
             }
@@ -284,6 +297,7 @@ private:
     }
 
     const QUrl m_endpoint;
+    const bool m_usesAdminSettings;
     const QString m_guide;
     QNetworkAccessManager m_net;
     QNetworkReply *m_reply = nullptr;

@@ -7,7 +7,10 @@
 
 class QLineEdit;
 class QSqlTableModel;
-class QTableView;
+class QTimer;
+class QLabel;
+class QPushButton;
+class SqlTableView;
 
 class DatabaseTab : public QWidget
 {
@@ -22,6 +25,7 @@ private:
     bool connectDatabase();
     bool commitEdits();
     void filter();
+    void refresh(bool automatic);
     void upload();
     void download();
     void report(const QString &message);
@@ -31,6 +35,8 @@ private:
     QString m_connectionName;
     QSqlDatabase m_database;
     QSqlTableModel *m_model = nullptr;
-    QTableView *m_table;
+    SqlTableView *m_table;
     QLineEdit *m_search;
+    QPushButton *m_refreshButton = nullptr;
+    QLabel *m_refreshStatus = nullptr;
 };

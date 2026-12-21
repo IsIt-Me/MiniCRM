@@ -10,6 +10,9 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
@@ -75,6 +78,9 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     const bool live = app.arguments().contains(QStringLiteral("--live"));
+    const bool useProfile = app.arguments().contains(QStringLiteral("--profile"));
+    QTemporaryDir isolatedSettings;
+    if (useProfile && !isolatedSettings.isValid()) return 2;
     bool ok = true;
     const auto check = [&ok](bool condition, const char *description) {
         if (!condition) std::cerr << description << '\n';
@@ -90,7 +96,7 @@ int main(int argc, char **argv)
           "Unrelated questions do not retrieve a source");
     const auto accounts = findHelpTopics(guide, QStringLiteral("Как мне добавить нового пользователя?"));
     check(!accounts.isEmpty() && accounts.first().id == QStringLiteral("accounts") &&
-          accounts.first().text.contains(QStringLiteral("+ Клиент")), "Ambiguous account question explains client cards");
+          accounts.first().text.contains(QStringLiteral("+ Новый клиент")), "Ambiguous account question explains client cards");
     const auto pg = findHelpTopics(guide, QStringLiteral("Как создать пользователя PostgreSQL?"));
     check(!pg.isEmpty() && pg.first().id != QStringLiteral("accounts"), "Database accounts stay separate");
     const auto followUp = findHelpTopics(guide, QStringLiteral("А дальше?"), QStringLiteral("forecast"));
@@ -98,6 +104,9 @@ int main(int argc, char **argv)
     const auto rates = findHelpTopics(guide, QStringLiteral("Где посмотреть курсы валют?"));
     check(!rates.isEmpty() && rates.first().id == QStringLiteral("rates") &&
           rates.first().text.contains(QStringLiteral("Статистика")), "Help points to the new rate location");
+    const auto orderHelp = findHelpTopics(guide, QStringLiteral("Как добавить заказ?"));
+    check(!orderHelp.isEmpty() && orderHelp.first().id == QStringLiteral("orders")
+          && orderHelp.first().text.contains(QStringLiteral("Управление заказами")), "Help finds the order editor");
     const auto imports = findHelpTopics(guide, QStringLiteral("Как импортировать JSON в MiniCRM?"));
     check(!imports.isEmpty() && imports.first().text.contains(QStringLiteral("заменит")),
           "Import source includes replacement warning");
@@ -105,7 +114,19 @@ int main(int argc, char **argv)
     FakeOllama fake;
     if (!live && !fake.server.listen(QHostAddress::LocalHost))
         return 2;
-    std::unique_ptr<QWidget> panel(createHelpChat(nullptr, live ? 11434 : fake.server.serverPort()));
+    if (useProfile) {
+        QCoreApplication::setOrganizationName(QStringLiteral("MiniCRM-test"));
+        QCoreApplication::setApplicationName(QStringLiteral("OllamaProfile"));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, isolatedSettings.path());
+        QSettings settings;
+        settings.setValue(QStringLiteral("admin/ollama"), QVariantMap{
+            {QStringLiteral("endpoint"), QUrl(QStringLiteral("http://127.0.0.1:%1/test").arg(fake.server.serverPort()))},
+            {QStringLiteral("model"), QStringLiteral("mini-test:1")}});
+        settings.sync();
+        if (settings.status() != QSettings::NoError) return 2;
+    }
+    std::unique_ptr<QWidget> panel(createHelpChat(nullptr, live || useProfile ? 11434 : fake.server.serverPort()));
     auto *question = panel->findChild<QLineEdit *>(QStringLiteral("helpQuestion"));
     auto *history = panel->findChild<QPlainTextEdit *>(QStringLiteral("helpHistory"));
     auto *send = panel->findChild<QPushButton *>(QStringLiteral("helpSend"));
@@ -122,7 +143,7 @@ int main(int argc, char **argv)
     question->setText(QStringLiteral("Как мне добавить нового пользователя?"));
     send->click();
     check(source->isEnabled() && history->toPlainText().contains(QStringLiteral("нет регистрации пользователей")) &&
-          history->toPlainText().contains(QStringLiteral("Клиенты → + Клиент")) && !fake.socket,
+          history->toPlainText().contains(QStringLiteral("Клиенты → + Новый клиент")) && !fake.socket,
           "The account clarification is available without Ollama");
     question->setText(QStringLiteral("Как включить прогноз числа заказов?"));
     send->click();
@@ -141,7 +162,10 @@ int main(int argc, char **argv)
     const auto messages = request.value(QStringLiteral("messages")).toArray();
     const auto context = QJsonDocument::fromJson(messages.at(1).toObject()
                             .value(QStringLiteral("content")).toString().toUtf8()).object();
-    check(fake.received.startsWith("POST /api/chat ") &&
+    check(request.value(QStringLiteral("model")).toString()
+          == (useProfile ? QStringLiteral("mini-test:1") : QStringLiteral("qwen3.5:4b")),
+          "Expected Ollama model is sent");
+    check(fake.received.startsWith(useProfile ? "POST /test/api/chat " : "POST /api/chat ") &&
           request.value(QStringLiteral("think")).isBool() &&
           !request.value(QStringLiteral("think")).toBool() &&
           !request.value(QStringLiteral("stream")).toBool(),

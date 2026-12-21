@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -18,6 +19,9 @@ class UdpChat : public QObject
 
 public:
     explicit UdpChat(QObject *parent = nullptr);
+    // Directed discovery makes loopback verification possible without broadcast.
+    UdpChat(const QHostAddress &bindAddress, quint16 discoveryPort,
+            const QPair<QHostAddress, quint16> &discoveryTarget, QObject *parent = nullptr);
     ~UdpChat() override;
 
     bool start(const QString &name, quint16 chatPort, QString *error);
@@ -58,6 +62,10 @@ quint16 senderPort);
 port);
     static QList<QHostAddress> broadcastTargets();
 
+    QList<QPair<QHostAddress, quint16>> discoveryTargets() const;
+    QHostAddress m_bindAddress = QHostAddress::AnyIPv4;
+    quint16 m_discoveryPort;
+    QPair<QHostAddress, quint16> m_directTarget;
     QUdpSocket *m_chatSocket = nullptr;
     QUdpSocket *m_discoverySocket = nullptr;
     QString m_id;

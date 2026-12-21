@@ -9,11 +9,17 @@
 #include <QVector>
 
 // Заказ клиента — элемент истории заказов.
+enum class OrderStatus { InProgress, Completed, Cancelled };
+QString orderStatusLabel(OrderStatus status);
+QString orderStatusKey(OrderStatus status);
+OrderStatus orderStatusFromKey(const QString &key);
+
 struct Order
 {
     QDate   date;
     QString description;
     double  amount = 0.0;
+    OrderStatus status = OrderStatus::Completed; // Legacy orders were counted as completed.
 
     QJsonObject toJson() const;
     static Order fromJson(const QJsonObject &obj);

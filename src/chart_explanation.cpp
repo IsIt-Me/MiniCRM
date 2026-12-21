@@ -1,4 +1,5 @@
 #include "chart_explanation.h"
+#include "adminsettings.h"
 #include "orderchartwidget.h"
 
 #include <QCoreApplication>
@@ -21,7 +22,7 @@ QString explainTr(const char *text)
     return QCoreApplication::translate("ChartExplanation", text);
 }
 
-QByteArray makeBody(const QJsonObject &data)
+QByteArray makeBody(const QJsonObject &data, const QString &model)
 {
     const auto system = QStringLiteral(
         "Ты помощник MiniCRM. Напиши одно короткое предложение о динамике заказов в завершённых месяцах. "
@@ -43,7 +44,7 @@ QByteArray makeBody(const QJsonObject &data)
                     {QStringLiteral("content"), user}}
     };
     return QJsonDocument(QJsonObject{
-        {QStringLiteral("model"), QStringLiteral("qwen3.5:4b")},
+        {QStringLiteral("model"), model},
         {QStringLiteral("messages"), messages},
         {QStringLiteral("stream"), false},
         {QStringLiteral("think"), false},
@@ -104,7 +105,7 @@ class ExplanationPanel final : public QWidget
 public:
     ExplanationPanel(OrderChartWidget *chart, QWidget *parent, quint16 port)
         : QWidget(parent), m_chart(chart),
-          m_endpoint(QStringLiteral("http://127.0.0.1:%1/api/chat").arg(port))
+          m_endpoint(QStringLiteral("http://127.0.0.1:%1/api/chat").arg(port)), m_usesAdminSettings(port == 11434)
     {
         m_network.setProxy(QNetworkProxy(QNetworkProxy::NoProxy));
         auto *layout = new QVBoxLayout(this);
@@ -170,10 +171,22 @@ private:
     {
         if (m_reply || m_data.isEmpty())
             return;
-        QNetworkRequest request(m_endpoint);
+        QUrl endpoint = m_endpoint;
+        QString model = QStringLiteral("qwen3.5:4b");
+        if (m_usesAdminSettings) {
+            if (const auto config = AdminSettings::ollama()) {
+                endpoint = config->endpoint;
+                QString prefix = endpoint.path();
+                while (prefix.endsWith(u'/'))
+                    prefix.chop(1);
+                endpoint.setPath(prefix + QStringLiteral("/api/chat"));
+                model = config->model;
+            }
+        }
+        QNetworkRequest request(endpoint);
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-        auto *reply = m_network.post(request, makeBody(m_data));
+        auto *reply = m_network.post(request, makeBody(m_data, model));
         m_reply = reply;
         updateButtons();
         setStatus(explainTr("Qwen готовит пояснение…"));
@@ -194,7 +207,7 @@ private:
             updateButtons();
             const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (http == 404) {
-                setStatus(explainTr("Модель qwen3.5:4b не найдена. Скачайте её: ollama pull qwen3.5:4b"));
+                setStatus(explainTr("Выбранная модель не найдена. Установите её на сервере Ollama через ollama pull."));
                 return;
             }
             if (!http && reply->error() != QNetworkReply::NoError) {
@@ -223,6 +236,7 @@ private:
 
     OrderChartWidget *m_chart;
     const QUrl m_endpoint;
+    const bool m_usesAdminSettings;
     QNetworkAccessManager m_network;
     QNetworkReply *m_reply = nullptr;
     QPushButton *m_start = nullptr;

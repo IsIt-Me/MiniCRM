@@ -35,3 +35,6 @@ clients.json
 
 build-*/
 src/localpostgresconfig.h
+
+# Local Windows package with administration settings
+/dist/windows-admin/

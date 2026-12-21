@@ -4,12 +4,14 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <QIcon>
 #include <QStandardPaths>
 
 int main(int argc, char *argv[])
 {
     prepareLocalQtPlugins(argv[0]);
     QApplication app(argc, argv);
+    app.setWindowIcon(QIcon(QStringLiteral(":/assets/MiniCRM.png")));
     app.setOrganizationName(QStringLiteral("MiniCRM"));
     app.setApplicationName(QStringLiteral("MiniCRM"));
     app.setApplicationVersion(QStringLiteral("1.0"));

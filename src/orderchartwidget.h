@@ -60,6 +60,7 @@ private:
     Metric m_metric = Metric::Count;
     double m_rublesPerDollar = 0.0;
     QDate m_firstMonth;
+    QDate m_revenueFirstMonth;
     QDate m_today;
     bool m_currentMonthHasFutureDates = false;
     QMap<QDate, qint64> m_monthlyCounts;

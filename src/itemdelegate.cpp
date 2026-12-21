@@ -91,7 +91,10 @@ void ItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     const bool selected = option.state.testFlag(QStyle::State_Selected);
     painter->save();
     painter->fillRect(row, option.palette.brush(selected ? QPalette::Highlight : QPalette::Base));
-    painter->setPen(option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
+    const QColor textColor = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+    if (selected)
+        painter->fillRect(row.left(), row.top(), 3, row.height(), QColor("#529c80"));
+    painter->setPen(textColor);
     const auto drawCell = [&](int start, int end, const QString &value) {
         const QRect cell(row.left() + start + 8, row.top(), qMax(0, end - start - 16), row.height());
         const auto text = painter->fontMetrics().elidedText(value, Qt::ElideRight, cell.width());
@@ -105,11 +108,33 @@ void ItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     QFont nameFont = option.font;
     nameFont.setBold(true);
     painter->setFont(nameFont);
-    drawCell(0, companyStart, index.data().toString());
+    const QString name = index.data().toString();
+    const auto words = name.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QString initials;
+    for (qsizetype i = 0; i < qMin<qsizetype>(2, words.size()); ++i)
+        initials += words.at(i).left(1).toUpper();
+    if (companyStart >= 78) {
+        const QRect badge(row.left() + 8, row.center().y() - 13, 26, 26);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setBrush(option.palette.brush(QPalette::AlternateBase));
+        painter->setPen(Qt::NoPen);
+        painter->drawRoundedRect(badge, 11, 11);
+        painter->setPen(option.palette.color(QPalette::Text));
+        painter->drawText(badge, Qt::AlignCenter, initials);
+        painter->setPen(textColor);
+        drawCell(29, companyStart, name);
+    } else {
+        drawCell(0, companyStart, name);
+    }
     painter->setFont(option.font);
     drawCell(companyStart, contactStart, index.data(ItemModel::CompanyRole).toString());
     drawCell(contactStart, row.width(), contact);
     painter->setPen(option.palette.color(QPalette::Mid));
     painter->drawLine(row.bottomLeft(), row.bottomRight());
+    if (option.state.testFlag(QStyle::State_HasFocus)) {
+        painter->setPen(QPen(QColor("#529c80"), 1, Qt::DashLine));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(row.adjusted(3, 1, -2, -2));
+    }
     painter->restore();
 }

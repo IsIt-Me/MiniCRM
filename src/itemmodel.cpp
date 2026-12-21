@@ -123,6 +123,16 @@ Client ItemModel::client(int row) const
     return isValidRow(row) ? m_clients.at(row) : Client();
 }
 
+bool ItemModel::setClientOrders(const QModelIndex &index, QList<Order> orders)
+{
+    if (!index.isValid() || index.model() != this || !isValidRow(index.row()))
+        return false;
+    m_clients[index.row()].orders = std::move(orders);
+    emit dataChanged(index, index, {Qt::ToolTipRole, OrdersCountRole, TotalAmountRole});
+    emit contentsModified();
+    return true;
+}
+
 void ItemModel::removeClient(int row)
 {
     removeRows(row, 1);

@@ -1,5 +1,8 @@
 #include "mainwindow.h"
+#include "adminsettings.h"
 #include "clientexchange.h"
+#include "clientfilters.h"
+#include "clientordersdialog.h"
 #include "clientsegmentation.h"
 #include "databasetab.h"
 #include "networktab.h"
@@ -27,6 +30,9 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QCheckBox>
+#include <QButtonGroup>
+#include <QLocale>
+#include <algorithm>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDebug>
@@ -41,6 +47,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPalette>
+#include <QPainter>
+#include <QPixmap>
 #include <QMessageBox>
 #include <QShortcut>
 #include <QStandardPaths>
@@ -56,6 +64,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPersistentModelIndex>
 #include <QPushButton>
 #include <QProgressBar>
 #include <QThread>
@@ -64,6 +73,64 @@
 #include <QListWidget>
 #include <QScrollArea>
 #include <QTabBar>
+
+namespace {
+QIcon navigationGlyph(int index)
+{
+    QPixmap shape(36, 36);
+    shape.setDevicePixelRatio(2.0);
+    shape.fill(Qt::transparent);
+    QPainter p(&shape);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#c1d9d2"), 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    switch (index) {
+    case 0:
+        p.drawEllipse(QRectF(6.5, 2.0, 5, 5));
+        p.drawRoundedRect(QRectF(3, 10, 12, 5), 2, 2);
+        break;
+    case 1:
+        p.drawLine(3, 15, 15, 15); p.drawLine(5, 12, 5, 8);
+        p.drawLine(9, 12, 9, 5); p.drawLine(13, 12, 13, 2);
+        break;
+    case 2:
+        p.drawRoundedRect(QRectF(2.5, 5.5, 13, 9), 1.5, 1.5);
+        p.drawLine(3, 5, 3, 3); p.drawLine(3, 3, 8, 3); p.drawLine(8, 3, 10, 5);
+        break;
+    case 3:
+        p.drawEllipse(QRectF(3, 2, 12, 5));
+        p.drawLine(3, 4.5, 3, 12.5); p.drawLine(15, 4.5, 15, 12.5);
+        p.drawArc(QRectF(3, 6, 12, 5), 180 * 16, 180 * 16);
+        p.drawArc(QRectF(3, 10, 12, 5), 180 * 16, 180 * 16);
+        break;
+    case 4:
+        p.drawLine(8, 6, 5, 11); p.drawLine(10, 6, 13, 11); p.drawLine(7, 13, 11, 13);
+        p.drawEllipse(QPointF(9, 4), 2, 2);
+        p.drawEllipse(QPointF(4, 13), 2, 2);
+        p.drawEllipse(QPointF(14, 13), 2, 2);
+        break;
+    default:
+        p.drawEllipse(QRectF(2, 2, 14, 14));
+        p.drawText(QRectF(2, 1, 14, 14), Qt::AlignCenter, QStringLiteral("?"));
+        break;
+    }
+    p.end();
+    return QIcon(shape);
+}
+
+class WorkspaceTabs final : public QTabWidget
+{
+public:
+    using QTabWidget::QTabWidget;
+
+    QSize minimumSizeHint() const override
+    {
+        const auto *page = currentWidget();
+        return page && tabBar()->isHidden()
+            ? page->minimumSizeHint().expandedTo(page->minimumSize())
+            : QTabWidget::minimumSizeHint();
+    }
+};
+}
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -88,7 +155,7 @@ MainWindow::MainWindow(QWidget *parent)
     setupAutosave();
     updateStatus();
 
-    resize(1024, 640);
+    resize(1240, 770);
     QSettings settings;
     restoreGeometry(settings.value("window/geometry").toByteArray());
 
@@ -187,59 +254,87 @@ void MainWindow::setupMenus()
         QPalette colors = qApp->style()->standardPalette();
         if (dark) {
             colors = qApp->style()->standardPalette();
-            colors.setColor(QPalette::Window, QColor("#202631"));
-            colors.setColor(QPalette::Base, QColor("#161c26"));
-            colors.setColor(QPalette::AlternateBase, QColor("#252d39"));
-            colors.setColor(QPalette::Button, QColor("#303a49"));
+            colors.setColor(QPalette::Window, QColor("#172628"));
+            colors.setColor(QPalette::Base, QColor("#203235"));
+            colors.setColor(QPalette::AlternateBase, QColor("#293e3d"));
+            colors.setColor(QPalette::Button, QColor("#2a3f40"));
             for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText,
                                     QPalette::ToolTipText}) {
-                colors.setColor(role, QColor("#edf2fa"));
-                colors.setColor(QPalette::Disabled, role, QColor("#9ba7b9"));
+                colors.setColor(role, QColor("#edf5ef"));
+                colors.setColor(QPalette::Disabled, role, QColor("#a5b8b2"));
             }
-            colors.setColor(QPalette::PlaceholderText, QColor("#a9b5c7"));
-            colors.setColor(QPalette::ToolTipBase, QColor("#303a49"));
-            colors.setColor(QPalette::Highlight, QColor("#2459a9"));
+            colors.setColor(QPalette::PlaceholderText, QColor("#adbfba"));
+            colors.setColor(QPalette::ToolTipBase, QColor("#2a3f40"));
+            colors.setColor(QPalette::Highlight, QColor("#325c50"));
             colors.setColor(QPalette::HighlightedText, Qt::white);
-            colors.setColor(QPalette::Link, QColor("#91bdff"));
-            colors.setColor(QPalette::Mid, QColor("#546174"));
+            colors.setColor(QPalette::Link, QColor("#a1e2c8"));
+            colors.setColor(QPalette::Mid, QColor("#45605b"));
             colors.setColor(QPalette::BrightText, Qt::white);
         } else {
-            colors.setColor(QPalette::Window, QColor("#f4f6f9"));
-            colors.setColor(QPalette::Base, Qt::white);
-            colors.setColor(QPalette::Button, Qt::white);
-            colors.setColor(QPalette::AlternateBase, QColor("#eef2f8"));
+            colors.setColor(QPalette::Window, QColor("#f4f5eb"));
+            colors.setColor(QPalette::Base, QColor("#fffdf6"));
+            colors.setColor(QPalette::Button, QColor("#fffdf6"));
+            colors.setColor(QPalette::AlternateBase, QColor("#eaf0e8"));
             for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-                colors.setColor(role, QColor("#172033"));
-            colors.setColor(QPalette::Highlight, QColor("#dce9ff"));
-            colors.setColor(QPalette::HighlightedText, QColor("#142e60"));
-            colors.setColor(QPalette::Mid, QColor("#dbe2ed"));
+                colors.setColor(role, QColor("#1d3031"));
+            colors.setColor(QPalette::PlaceholderText, QColor("#586c66"));
+            colors.setColor(QPalette::Highlight, QColor("#dcefe4"));
+            colors.setColor(QPalette::HighlightedText, QColor("#174735"));
+            colors.setColor(QPalette::Mid, QColor("#d6e2d9"));
         }
         qApp->setPalette(colors);
         qApp->setStyleSheet(QStringLiteral(R"(
             QFrame[workspacePanel="true"] { background: palette(base);
-                border: 1px solid palette(mid); border-radius: 9px; }
-            QListWidget#navigation { background: palette(base); border: none; outline: 0; }
-            QListWidget#navigation::item { padding: 11px 12px; margin: 2px; border-radius: 6px; }
-            QListWidget#navigation::item:selected {
-                background: palette(highlight); color: palette(highlighted-text);
-            }
-            QLabel#workspaceTitle { font-size: 24px; font-weight: bold; }
-            QLabel#columnHeader { background: palette(alternate-base); padding: 8px; }
-            QPushButton#primaryAction { background: #2563eb; color: white;
-                border: 1px solid #2563eb; border-radius: 6px; padding: 7px 13px; font-weight: bold; }
-            QPushButton#primaryAction:hover { background: #1d4ed8; }
-            QPushButton#primaryAction:focus { border: 2px solid #93c5fd; }
-            QLineEdit#clientSearch { padding: 7px; border: 1px solid palette(mid); border-radius: 6px; }
-            QLineEdit#clientSearch:focus { border-color: #2563eb; }
+                border: 1px solid palette(mid); border-radius: 12px; }
+            QFrame#workspaceSidebar { background: #182c30; border-radius: 10px; }
+            QLabel#workspaceBrand { color: #eef9f4; font-size: 23px; font-weight: bold; }
+            QLabel#workspaceCaption { color: #bbd0ca; font-size: 10px; font-weight: bold; }
+            QListWidget#navigation { background: transparent; color: #d3e2dd; border: 0; outline: 0; }
+            QListWidget#navigation::item { padding: 10px 9px; margin: 2px 0; border-radius: 6px; border-left: 3px solid transparent; }
+            QListWidget#navigation::item:hover { background: #223b3c; }
+            QListWidget#navigation::item:selected { background: #2a4544; color: #c4f4dc; border-left-color: #9ce0bd; }
+            QListWidget#navigation::item:focus { border-bottom: 1px solid #9ce0bd; }
+            QPushButton#sidebarSettings { background: #223b3c; color: #e2eee8;
+                border: 1px solid #44645e; border-radius: 6px; padding: 7px; text-align: left; }
+            QPushButton#sidebarSettings:hover, QPushButton#sidebarSettings:focus { border-color: #9ce0bd; }
+            QLabel#workspaceTitle { font-size: 27px; font-weight: bold; }
+            QLabel#columnHeader { background: palette(alternate-base); padding: 8px; font-weight: bold; }
+            QLabel#clientListCaption, QLabel#clientListCount { padding: 1px 2px 4px; }
+            QPushButton#primaryAction, QPushButton#editClientOrders, QPushButton#chatDiscover { background: #236b55; color: #ffffff;
+                border: 1px solid #236b55; border-radius: 7px; padding: 8px 11px; font-weight: bold; }
+            QPushButton#primaryAction:hover, QPushButton#editClientOrders:hover, QPushButton#chatDiscover:hover { background: #1a5946; }
+            QPushButton#primaryAction:focus, QPushButton#editClientOrders:focus, QPushButton#chatDiscover:focus { border: 2px solid #8ad2b2; padding: 7px 10px; }
+            QPushButton#editClientOrders:disabled { background: palette(alternate-base); color: palette(text); border-color: palette(mid); }
+            QPushButton#clientFilterChip { background: palette(alternate-base); color: palette(text);
+                border: 1px solid palette(mid); border-radius: 12px; padding: 4px 5px; }
+            QPushButton#clientFilterChip:checked { background: palette(highlight); color: palette(highlighted-text);
+                border-color: #5e9f88; font-weight: bold; }
+            QPushButton#clientFilterChip:focus { border-color: #4a9e80; }
+            QLineEdit#clientSearch { padding: 8px; background: palette(base); border: 1px solid palette(mid); border-radius: 7px; }
+            QLineEdit#clientSearch:focus { border-color: #4a9e80; }
             QTabWidget#workspacePages::pane { border: 0; }
+            QTabWidget#clientDossierTabs::pane { background: palette(base); border: 1px solid palette(mid); border-radius: 9px; }
+            QTabWidget#clientDossierTabs QTabBar::tab { background: palette(alternate-base); color: palette(text);
+                border: 1px solid palette(mid); border-top-left-radius: 7px; border-top-right-radius: 7px;
+                margin-right: 5px; padding: 7px 12px; }
+            QTabWidget#clientDossierTabs QTabBar::tab:selected { background: #236b55; border-color: #236b55;
+                color: white; font-weight: bold; }
+            QTabWidget#clientDossierTabs QTabBar::tab:focus { border-color: #82c9a9; }
+            QScrollArea#clientDossierScroll, QWidget#clientDossierBody { background: palette(base); border: 0; }
         )"));
     };
     applyTheme(darkTheme->isChecked());
-    connect(themes, &QActionGroup::triggered, this, [darkTheme, applyTheme](QAction *action) {
+    connect(themes, &QActionGroup::triggered, this, [this, darkTheme, applyTheme](QAction *action) {
         const bool dark = action == darkTheme;
         QSettings().setValue("appearance/darkTheme", dark);
         applyTheme(dark);
+        onCurrentChanged(m_listView->currentIndex());
     });
+
+#ifdef Q_OS_WIN
+    auto *settingsMenu = menuBar()->addMenu(tr("Настройки"));
+    settingsMenu->addAction(tr("Администрирование…"), this, [this] { AdminSettings::open(this); });
+#endif
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Справка"));
     helpMenu->addAction(m_actAbout);
@@ -247,7 +342,8 @@ void MainWindow::setupMenus()
 
 void MainWindow::setupCentral()
 {
-    m_tabs = new QTabWidget(this);
+    m_tabs = new WorkspaceTabs(this);
+    connect(m_tabs, &QTabWidget::currentChanged, m_tabs, [this] { m_tabs->updateGeometry(); });
     m_tabs->setObjectName("workspacePages");
     m_tabs->tabBar()->hide();
     auto *central = new QWidget(m_tabs);
@@ -268,21 +364,56 @@ void MainWindow::setupCentral()
     listLayout->setContentsMargins(16, 16, 16, 16);
     auto *title = new QLabel(tr("Клиенты"), listBox);
     title->setObjectName("workspaceTitle");
-    listLayout->addWidget(title);
-    auto *searchBar = new QHBoxLayout;
+    auto *listHeading = new QHBoxLayout;
+    listHeading->addWidget(title, 1);
+    auto *createClient = new QPushButton(tr("+ Новый клиент"), listBox);
+    createClient->setObjectName("primaryAction");
+    listHeading->addWidget(createClient);
+    listLayout->addLayout(listHeading);
+    auto *listCaption = new QLabel(tr("Поиск, фильтры и карточка клиента"), listBox);
+    listCaption->setObjectName("clientListCaption");
+    listCaption->setWordWrap(true);
+    listLayout->addWidget(listCaption);
     auto *search = new QLineEdit(listBox);
     search->setObjectName("clientSearch");
     search->setAccessibleName(tr("Поиск по клиентам"));
     search->setPlaceholderText(tr("Поиск по имени, телефону или email"));
     search->setClearButtonEnabled(true);
-    auto *createClient = new QPushButton(tr("+ Клиент"), listBox);
-    createClient->setObjectName("primaryAction");
-    searchBar->addWidget(search, 1);
-    searchBar->addWidget(createClient);
-    listLayout->addLayout(searchBar);
+    listLayout->addWidget(search);
+    auto *orderFilter = new QComboBox(listBox);
+    orderFilter->setObjectName("clientOrderFilter");
+    orderFilter->setAccessibleName(tr("Фильтр клиентов по заказам"));
+    orderFilter->addItem(tr("Все клиенты"), static_cast<int>(ClientOrderFilter::All));
+    orderFilter->addItem(tr("Есть заказы в работе"), static_cast<int>(ClientOrderFilter::Active));
+    orderFilter->addItem(tr("Без заказов 90+ дней"), static_cast<int>(ClientOrderFilter::Inactive90Days));
+    orderFilter->addItem(tr("Никогда не было заказов"), static_cast<int>(ClientOrderFilter::NoOrders));
+    orderFilter->hide(); // Keep one source of truth for the same filter values.
+    auto *filters = new QHBoxLayout;
+    filters->setSpacing(4);
+    auto *filterGroup = new QButtonGroup(listBox);
+    const QStringList shortFilters{tr("Все клиенты"), tr("В работе"), tr("90+ дней"), tr("Без заказов")};
+    for (int i = 0; i < shortFilters.size(); ++i) {
+        auto *chip = new QPushButton(shortFilters.at(i), listBox);
+        chip->setObjectName("clientFilterChip");
+        chip->setCheckable(true);
+        chip->setAccessibleName(orderFilter->itemText(i));
+        chip->setToolTip(orderFilter->itemText(i));
+        filterGroup->addButton(chip, i);
+        filters->addWidget(chip);
+    }
+    filterGroup->button(0)->setChecked(true);
+    connect(filterGroup, &QButtonGroup::idClicked, orderFilter, &QComboBox::setCurrentIndex);
+    connect(orderFilter, &QComboBox::currentIndexChanged, listBox, [filterGroup](int index) {
+        if (auto *button = filterGroup->button(index))
+            button->setChecked(true);
+    });
+    listLayout->addLayout(filters);
 
     m_model = new ItemModel(this);
     m_listView = new QListView(listBox);
+    m_listView->setObjectName("clientList");
+    m_listView->setAccessibleName(tr("Список клиентов"));
+    m_listView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_listView->setModel(m_model);
     m_listView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_listView->setUniformItemSizes(true);
@@ -302,32 +433,58 @@ void MainWindow::setupCentral()
     listLayout->addLayout(columns);
     m_listView->setFrameShape(QFrame::NoFrame);
     listLayout->addWidget(m_listView, 1);
+    auto *visibleClients = new QLabel(listBox);
+    visibleClients->setObjectName("clientListCount");
+    listLayout->addWidget(visibleClients);
     content->addWidget(listBox, 3);
 
     auto *card = new QFrame(central);
-    card->setProperty("workspacePanel", true);
     auto *cardLayout = new QVBoxLayout(card);
-    cardLayout->setContentsMargins(16, 16, 16, 16);
+    cardLayout->setContentsMargins(0, 0, 0, 0);
     auto *details = new QWidget(card);
     m_clientDetails = details;
     auto *detailsLayout = new QVBoxLayout(details);
     detailsLayout->setContentsMargins(0, 0, 0, 0);
     auto *editName = new QPushButton(tr("Изменить имя"), details);
+    editName->setObjectName("editClientName");
     editName->setEnabled(false);
-    detailsLayout->addWidget(editName, 0, Qt::AlignRight);
-    auto *scroll = new QScrollArea(details);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidgetResizable(true);
-    m_detailsLabel = new QLabel(scroll);
-    m_detailsLabel->setTextFormat(Qt::RichText);
+    auto *editOrders = new QPushButton(tr("Управление заказами…"), details);
+    editOrders->setObjectName("editClientOrders");
+    editOrders->setEnabled(false);
+    m_dossierTabs = new QTabWidget(details);
+    m_dossierTabs->setObjectName("clientDossierTabs");
+    m_dossierTabs->setAccessibleName(tr("Карточка клиента"));
+    m_dossierTabs->setUsesScrollButtons(true);
+    const auto makeDossierPage = [this](QLabel *&label, const QString &title, const char *labelName) {
+        auto *scroll = new QScrollArea(m_dossierTabs);
+        scroll->setObjectName("clientDossierScroll");
+        scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto *body = new QWidget(scroll);
+        body->setObjectName("clientDossierBody");
+        auto *layout = new QVBoxLayout(body);
+        layout->setContentsMargins(13, 14, 13, 12);
+        label = new QLabel(body);
+        label->setObjectName(labelName);
+        label->setTextFormat(Qt::RichText);
+        label->setWordWrap(true);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        label->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        label->setMinimumWidth(0);
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        layout->addWidget(label, 1);
+        scroll->setWidget(body);
+        m_dossierTabs->addTab(scroll, title);
+    };
+    makeDossierPage(m_detailsLabel, tr("Обзор"), "dossierOverview");
+    makeDossierPage(m_ordersLabel, tr("Все заказы"), "dossierOrders");
     m_detailsLabel->setText(tr("Выберите клиента, чтобы увидеть подробности."));
-    m_detailsLabel->setWordWrap(true);
-    m_detailsLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_detailsLabel->setMinimumHeight(70);
-    m_detailsLabel->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-
-    scroll->setWidget(m_detailsLabel);
-    detailsLayout->addWidget(scroll, 1);
+    m_dossierTabs->setTabEnabled(1, false);
+    detailsLayout->addWidget(m_dossierTabs, 1);
+    auto *cardActions = new QHBoxLayout;
+    cardActions->addWidget(editName);
+    cardActions->addWidget(editOrders, 1);
+    detailsLayout->addLayout(cardActions);
     cardLayout->addWidget(details, 1);
     connect(m_listView->selectionModel(), &QItemSelectionModel::currentChanged, editName,
             [editName](const QModelIndex &index) { editName->setEnabled(index.isValid()); });
@@ -336,26 +493,46 @@ void MainWindow::setupCentral()
         m_listView->edit(m_listView->currentIndex());
     });
 
-    const auto filterClients = [this, search] {
+    connect(m_listView->selectionModel(), &QItemSelectionModel::currentChanged, editOrders,
+            [editOrders](const QModelIndex &index) { editOrders->setEnabled(index.isValid()); });
+    connect(editOrders, &QPushButton::clicked, this, [this] {
+        const QPersistentModelIndex selected(m_listView->currentIndex());
+        if (!selected.isValid())
+            return;
+        auto client = m_model->client(selected.row());
+        if (!editClientOrders(this, client.name, client.orders))
+            return;
+        if (selected.isValid() && m_model->setClientOrders(selected, std::move(client.orders)))
+            statusBar()->showMessage(tr("История заказов обновлена."), 3500);
+    });
+
+    const auto filterClients = [this, search, orderFilter, visibleClients] {
         const auto term = search->text().trimmed();
+        const auto filter = static_cast<ClientOrderFilter>(orderFilter->currentData().toInt());
+        const auto today = QDate::currentDate();
+        int visible = 0;
         for (int row = 0; row < m_model->rowCount(); ++row) {
-            const auto index = m_model->index(row, 0);
-            const bool matches = index.data().toString().contains(term, Qt::CaseInsensitive)
-                || index.data(ItemModel::PhoneRole).toString().contains(term, Qt::CaseInsensitive)
-                || index.data(ItemModel::EmailRole).toString().contains(term, Qt::CaseInsensitive)
-                || index.data(ItemModel::CompanyRole).toString().contains(term, Qt::CaseInsensitive);
-            m_listView->setRowHidden(row, !matches);
+            const auto client = m_model->client(row);
+            const bool show = matchesClientSearch(client, term)
+                && matchesClientOrderFilter(client, filter, today);
+            m_listView->setRowHidden(row, !show);
+            visible += show;
         }
+        visibleClients->setText(tr("Показано: %1 из %2").arg(visible).arg(m_model->rowCount()));
         const auto current = m_listView->currentIndex();
         if (current.isValid() && m_listView->isRowHidden(current.row()))
             m_listView->selectionModel()->clear();
     };
+    filterClients();
     connect(search, &QLineEdit::textChanged, central, filterClients);
+    connect(orderFilter, &QComboBox::currentIndexChanged, central, filterClients);
     connect(m_model, &QAbstractItemModel::modelReset, central, filterClients);
     connect(m_model, &QAbstractItemModel::rowsInserted, central, filterClients);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, central, filterClients);
     connect(m_model, &QAbstractItemModel::dataChanged, central, filterClients);
     connect(m_actFind, &QAction::triggered, search, &QLineEdit::clear);
     connect(m_actNew, &QAction::triggered, search, &QLineEdit::clear);
+    connect(m_actNew, &QAction::triggered, orderFilter, [orderFilter] { orderFilter->setCurrentIndex(0); });
     connect(createClient, &QPushButton::clicked, m_actNew, &QAction::trigger);
 
     // ---------- Карточка клиента (QFormLayout) ----------
@@ -446,7 +623,7 @@ void MainWindow::setupCentral()
     metricLabel->setBuddy(metric);
     using Metric = OrderChartWidget::Metric;
     metric->addItem(tr("Количество заказов"), static_cast<int>(Metric::Count));
-    metric->addItem(tr("Сумма заказов (₽ / $)"), static_cast<int>(Metric::Amount));
+    metric->addItem(tr("Выручка по выполненным заказам (₽ / $)"), static_cast<int>(Metric::Amount));
     tools->addWidget(metricLabel);
     tools->addWidget(metric);
     auto *toolLabel = new QLabel(tr("&Фигура:"), statistics);
@@ -461,7 +638,7 @@ void MainWindow::setupCentral()
     auto *clearDrawing = new QPushButton(tr("Очистить рисунок"), statistics);
     tools->addWidget(clearDrawing);
     tools->addStretch();
-    auto *chartTitle = new QLabel(tr("Количество заказов по месяцам"), statistics);
+    auto *chartTitle = new QLabel(tr("Количество заказов по месяцам (без отменённых)"), statistics);
     statisticsLayout->addWidget(chartTitle);
     statisticsLayout->addLayout(tools);
 
@@ -484,8 +661,8 @@ void MainWindow::setupCentral()
     statisticsLayout->addWidget(createClientSegmentationWidget([this] { return currentClients(); }, statistics), 1);
     connect(metric, &QComboBox::currentIndexChanged, chart, [metric, chart, chartTitle, forecastToggle] {
         const auto selected = static_cast<Metric>(metric->currentData().toInt());
-        chartTitle->setText(selected == Metric::Amount ? tr("Сумма заказов по месяцам (₽ / $), шкала в рублях")
-                                                      : tr("Количество заказов по месяцам"));
+        chartTitle->setText(selected == Metric::Amount ? tr("Выручка по выполненным заказам по месяцам (₽ / $)")
+                                                      : tr("Количество заказов по месяцам (без отменённых)"));
         forecastToggle->setEnabled(selected == Metric::Count);
         chart->setMetric(selected);
     });
@@ -516,26 +693,36 @@ void MainWindow::setupCentral()
     m_tabs->addTab(createNetworkTab(statusBar(), m_tabs), tr("Сеть"));
     m_tabs->addTab(createHelpChat(m_tabs), tr("Помощь"));
     auto *workspace = new QWidget(this);
+    workspace->setObjectName("miniCrmWorkspace");
     auto *workspaceLayout = new QHBoxLayout(workspace);
     workspaceLayout->setContentsMargins(8, 8, 8, 8);
     auto *sidebar = new QFrame(workspace);
-    sidebar->setProperty("workspacePanel", true);
-    sidebar->setFixedWidth(175);
+    sidebar->setObjectName("workspaceSidebar");
+    sidebar->setFixedWidth(170);
     auto *sidebarLayout = new QVBoxLayout(sidebar);
+    sidebarLayout->setContentsMargins(11, 14, 11, 12);
+    auto *brandLine = new QHBoxLayout;
+    auto *brandIcon = new QLabel(sidebar);
+    brandIcon->setPixmap(windowIcon().pixmap(30, 30));
     auto *brand = new QLabel(QStringLiteral("MiniCRM"), sidebar);
-    brand->setObjectName("workspaceTitle");
-    sidebarLayout->addWidget(brand);
+    brand->setObjectName("workspaceBrand");
+    brandLine->addWidget(brandIcon);
+    brandLine->addWidget(brand, 1);
+    sidebarLayout->addLayout(brandLine);
+    sidebarLayout->addSpacing(13);
+    auto *caption = new QLabel(tr("РАЗДЕЛЫ ПРИЛОЖЕНИЯ"), sidebar);
+    caption->setObjectName("workspaceCaption");
+    sidebarLayout->addWidget(caption);
     auto *navigation = new QListWidget(sidebar);
     navigation->setObjectName("navigation");
     navigation->setAccessibleName(tr("Разделы MiniCRM"));
-    const QList<QStyle::StandardPixmap> icons = {
-        QStyle::SP_FileDialogContentsView, QStyle::SP_ComputerIcon,
-        QStyle::SP_DirIcon, QStyle::SP_DriveHDIcon, QStyle::SP_DriveNetIcon, QStyle::SP_DialogHelpButton
-    };
+    navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navigation->setIconSize(QSize(18, 18));
     for (int index = 0; index < m_tabs->count(); ++index)
-        new QListWidgetItem(style()->standardIcon(icons.value(index, QStyle::SP_DialogHelpButton)), m_tabs->tabText(index), navigation);
+        new QListWidgetItem(navigationGlyph(index), m_tabs->tabText(index), navigation);
     navigation->setCurrentRow(0);
     sidebarLayout->addWidget(navigation, 1);
+    m_settingsBtn->setObjectName("sidebarSettings");
     sidebarLayout->addWidget(m_settingsBtn);
     connect(navigation, &QListWidget::currentRowChanged, m_tabs, &QTabWidget::setCurrentIndex);
     connect(m_tabs, &QTabWidget::currentChanged, navigation, [navigation](int index) {
@@ -1070,11 +1257,7 @@ void MainWindow::selectClientMatching(const QString &query)
     const int current = m_listView->currentIndex().row();
     for (int step = 1; step <= count; ++step) {
         const QModelIndex index = m_model->index((current + step) % count, 0);
-        const Client client = m_model->client(index.row());
-        if (client.name.contains(query, Qt::CaseInsensitive)
-            || client.phone.contains(query, Qt::CaseInsensitive)
-            || client.email.contains(query, Qt::CaseInsensitive)
-            || client.company.contains(query, Qt::CaseInsensitive)) {
+        if (!m_listView->isRowHidden(index.row()) && matchesClientSearch(m_model->client(index.row()), query)) {
             m_tabs->setCurrentIndex(0);
             m_listView->setCurrentIndex(index);
             m_listView->scrollTo(index);
@@ -1155,36 +1338,105 @@ void MainWindow::onCurrentChanged(const QModelIndex &current)
 {
     if (!current.isValid()) {
         m_detailsLabel->setText(tr("Выберите клиента, чтобы увидеть подробности."));
+        m_ordersLabel->clear();
+        m_dossierTabs->setTabText(1, tr("Все заказы"));
+        m_dossierTabs->setCurrentIndex(0);
+        m_dossierTabs->setTabEnabled(1, false);
         updateStatus();
         return;
     }
 
     const Client c = m_model->client(current.row());
-    QStringList lines;
-    lines << QStringLiteral("<h2>%1</h2>").arg(c.name.toHtmlEscaped());
-    if (!c.company.isEmpty())
-        lines << c.company.toHtmlEscaped();
-    lines << tr("<hr><h3>Контакты</h3>");
-    if (!c.phone.isEmpty())
-        lines << tr("Телефон: %1").arg(c.phone.toHtmlEscaped());
-    if (!c.email.isEmpty())
-        lines << tr("Email: %1").arg(c.email.toHtmlEscaped());
-    lines << tr("<hr><h3>Заказы</h3>");
-    lines << tr("Заказов: %1 на сумму %2 ₽")
-                 .arg(c.orders.size())
-                 .arg(QString::number(c.totalAmount(), 'f', 2));
-    for (const auto &order : c.orders) {
-        lines << tr("%1 · %2 · %3 ₽")
-                     .arg(order.date.toString(QStringLiteral("dd.MM.yyyy")),
-                          order.description.toHtmlEscaped(),
-                          QString::number(order.amount, 'f', 2));
-    }
-    if (c.created.isValid())
-        lines << tr("В базе с %1").arg(c.created.toString(QStringLiteral("dd.MM.yyyy")));
-    if (!c.notes.isEmpty())
-        lines << tr("<hr><h3>Заметки</h3>") << c.notes.toHtmlEscaped();
+    const QPalette colors = qApp->palette();
+    const bool dark = colors.color(QPalette::Base).lightness() < 128;
+    const auto ink = colors.color(QPalette::Text).name();
+    const auto muted = (dark ? QColor("#b5cbc1") : QColor("#526862")).name();
+    const auto rule = colors.color(QPalette::Mid).name();
+    const auto surface = colors.color(QPalette::AlternateBase).name();
+    const auto accent = colors.color(QPalette::Highlight).name();
+    const auto accentInk = colors.color(QPalette::HighlightedText).name();
+    const auto clean = [](const QString &text) {
+        QString result = text.toHtmlEscaped();
+        return result.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+    };
+    const auto initialWords = c.name.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QString initials;
+    for (qsizetype i = 0; i < qMin<qsizetype>(2, initialWords.size()); ++i)
+        initials += initialWords.at(i).left(1).toUpper();
 
-    m_detailsLabel->setText(lines.join(QStringLiteral("<br>")));
+    auto sorted = c.orders; // Visual order only: never change the stored history.
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Order &a, const Order &b) { return a.date > b.date; });
+    const auto progress = std::count_if(sorted.cbegin(), sorted.cend(), [](const Order &order) {
+        return order.status == OrderStatus::InProgress;
+    });
+    const auto locale = QLocale(QLocale::Russian, QLocale::Russia);
+    const auto amountText = [&locale](double amount) {
+        return locale.toString(amount, 'f', 2);
+    };
+    const auto orderRows = [&](qsizetype count) {
+        if (count == 0)
+            return QStringLiteral("<p style='color:%1'>%2</p>").arg(muted, tr("У клиента пока нет заказов."));
+        QString html = QStringLiteral("<table width='100%' cellspacing='0' cellpadding='6'>");
+        for (qsizetype i = 0; i < count; ++i) {
+            const auto &order = sorted.at(i);
+            QString badge, badgeInk;
+            switch (order.status) {
+            case OrderStatus::InProgress:
+                badge = dark ? "#4c3824" : "#f4e6cb";
+                badgeInk = dark ? "#ffe0a6" : "#765020";
+                break;
+            case OrderStatus::Completed:
+                badge = dark ? "#234c3d" : "#d9f0e3";
+                badgeInk = dark ? "#b9edce" : "#215945";
+                break;
+            default:
+                badge = dark ? "#4b363b" : "#eee6e6";
+                badgeInk = dark ? "#f5cdd1" : "#754e55";
+                break;
+            }
+            const auto date = order.date.isValid() ? QStringLiteral("<b>%1</b><br><span style='font-size:8pt'>%2</span>").arg(
+                order.date.day(), 2, 10, QLatin1Char('0')).arg(locale.toString(order.date, QStringLiteral("MMM yy")).toUpper().replace(QLatin1Char(' '), QStringLiteral("&nbsp;")))
+                                                    : QStringLiteral("—");
+            html += QStringLiteral("<tr><td width='51' valign='middle' style='color:%1;border-right:2px solid %2'>%3</td>"
+                                   "<td valign='middle' bgcolor='%4'><b>%5</b><br>"
+                                   "<span style='background-color:%6;color:%7'>&nbsp;%8&nbsp;</span></td>"
+                                   "<td align='right' valign='middle' bgcolor='%4'><b>%9&nbsp;₽</b></td></tr>"
+                                   "<tr><td colspan='3' height='4'></td></tr>")
+                        .arg(muted, rule, date, i % 2 == 0 ? surface : colors.color(QPalette::Base).name(),
+                             clean(order.description), badge, badgeInk, clean(orderStatusLabel(order.status)),
+                             amountText(order.amount));
+        }
+        return html + QStringLiteral("</table>");
+    };
+    const QString nameBlock = QStringLiteral(
+        "<table width='100%' cellspacing='0' cellpadding='6'><tr>"
+        "<td align='center' width='40' bgcolor='%1' style='color:%2'><b>%3</b></td>"
+        "<td><span style='font-size:17pt;font-weight:bold'>%4</span><br><span style='color:%5'>%6</span></td>"
+        "</tr></table>").arg(accent, accentInk, clean(initials), clean(c.name), muted,
+                            clean(c.company.isEmpty() ? tr("Карточка клиента") : c.company));
+
+    const auto header = QStringLiteral("<div style='color:%1'>").arg(ink);
+    const auto contacts = QStringLiteral(
+        "<hr><table width='100%' cellpadding='3'><tr><td width='44%' valign='top'>"
+        "<span style='color:%1'><b>%2</b></span><br>%3</td><td valign='top'>"
+        "<span style='color:%1'><b>%4</b></span><br>%5</td></tr></table>")
+        .arg(muted, tr("Телефон"), clean(c.phone.isEmpty() ? QStringLiteral("—") : c.phone),
+             tr("Почта"), clean(c.email.isEmpty() ? QStringLiteral("—") : c.email));
+    QString overview = header + nameBlock + contacts
+        + QStringLiteral("<hr><h3>%1</h3><p style='color:%2'>%3</p>").arg(
+            tr("Последние заказы"), muted, tr("В работе: %1").arg(progress))
+        + orderRows(qMin<qsizetype>(3, sorted.size()));
+    if (c.created.isValid())
+        overview += QStringLiteral("<p style='color:%1'>%2</p>").arg(muted, tr("В базе с %1").arg(
+            c.created.toString(QStringLiteral("dd.MM.yyyy"))));
+    if (!c.notes.isEmpty())
+        overview += QStringLiteral("<hr><h3>%1</h3><p>%2</p>").arg(tr("Заметки"), clean(c.notes));
+    m_detailsLabel->setText(overview + QStringLiteral("</div>"));
+    m_ordersLabel->setText(header + nameBlock + QStringLiteral("<hr><h3>%1</h3><p style='color:%2'>%3</p>")
+        .arg(tr("История заказов"), muted, tr("Всего: %1 · сумма всех статусов: %2 ₽")
+             .arg(sorted.size()).arg(amountText(c.totalAmount()))) + orderRows(sorted.size()) + QStringLiteral("</div>"));
+    m_dossierTabs->setTabEnabled(1, true);
+    m_dossierTabs->setTabText(1, tr("Все заказы · %1").arg(sorted.size()));
     updateStatus();
 }
 

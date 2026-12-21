@@ -11,8 +11,24 @@
 #include <QUuid>
 
 UdpChat::UdpChat(QObject *parent)
-    : QObject(parent)
+    : UdpChat(QHostAddress::AnyIPv4, Protocol::kDiscoveryPort, {}, parent)
 {
+}
+
+UdpChat::UdpChat(const QHostAddress &bindAddress, quint16 discoveryPort,
+                 const QPair<QHostAddress, quint16> &discoveryTarget, QObject *parent)
+    : QObject(parent), m_bindAddress(bindAddress), m_discoveryPort(discoveryPort), m_directTarget(discoveryTarget)
+{
+}
+
+QList<QPair<QHostAddress, quint16>> UdpChat::discoveryTargets() const
+{
+    if (!m_directTarget.first.isNull() && m_directTarget.second > 0)
+        return {m_directTarget};
+    QList<QPair<QHostAddress, quint16>> targets;
+    for (const auto &host : broadcastTargets())
+        targets.append({host, Protocol::kDiscoveryPort});
+    return targets;
 }
 
 QStringList UdpChat::localAddresses()
@@ -85,7 +101,7 @@ bool UdpChat::start(const QString &name, quint16 chatPort, QString *error)
     });
 
     // Личный порт занимается монопольно: занятый порт должен дать отказ.
-    if (!m_chatSocket->bind(QHostAddress::AnyIPv4, chatPort,
+    if (!m_chatSocket->bind(m_bindAddress, chatPort,
 QUdpSocket::DontShareAddress)) {
         if (error)
             *error = QStringLiteral("Порт %1 занят или недоступен: %2")
@@ -95,19 +111,19 @@ QUdpSocket::DontShareAddress)) {
     }
 
     // Порт обнаружения общий, поэтому привязка разделяемая.
-    if (!m_discoverySocket->bind(QHostAddress::AnyIPv4, Protocol::kDiscoveryPort,
+    if (!m_discoverySocket->bind(m_bindAddress, m_discoveryPort,
                                  QUdpSocket::ShareAddress |
 QUdpSocket::ReuseAddressHint)) {
         if (error)
             *error = QStringLiteral("Не удалось открыть порт обнаружения %1: %2")
-                        .arg(Protocol::kDiscoveryPort).arg(m_discoverySocket->errorString());
+                        .arg(m_discoveryPort).arg(m_discoverySocket->errorString());
         stop();
         return false;
     }
 
-    m_chatPort = chatPort;
+    m_chatPort = m_chatSocket->localPort();
     emit logLine(QStringLiteral("[BIND] чат на порту %1, обнаружение на порту %2")
-                 .arg(chatPort).arg(Protocol::kDiscoveryPort));
+                 .arg(m_chatPort).arg(m_discoverySocket->localPort()));
     discover();
     return true;
 }
@@ -176,9 +192,9 @@ void UdpChat::discover()
     packet[QStringLiteral("name")] = m_name;
     packet[QStringLiteral("port")] = int(m_chatPort);
 
-    const auto targets = broadcastTargets();
-    for (const QHostAddress &address : targets)
-        send(packet, address, Protocol::kDiscoveryPort);
+    const auto targets = discoveryTargets();
+    for (const auto &target : targets)
+        send(packet, target.first, target.second);
 
     emit logLine(QStringLiteral("[DISCOVER] объявление разослано на %1 адресов").arg(targets.size()));
 }
@@ -193,9 +209,9 @@ void UdpChat::sendBye()
     packet[QStringLiteral("id")] = m_id;
     packet[QStringLiteral("name")] = m_name;
 
-    const auto targets = broadcastTargets();
-    for (const QHostAddress &address : targets)
-        send(packet, address, Protocol::kDiscoveryPort);
+    const auto targets = discoveryTargets();
+    for (const auto &target : targets)
+        send(packet, target.first, target.second);
     emit logLine(QStringLiteral("[BYE] отправлено прощание"));
 }
 
@@ -288,7 +304,7 @@ quint16 senderPort)
 
     // Порт чата берём из пакета; если поля нет, используем порт источника датаграммы.
     const int declaredPort = packet.value(QStringLiteral("port")).toInt(0);
-    const quint16 senderChatPort = declaredPort > 0 ? quint16(declaredPort) :
+    const quint16 senderChatPort = declaredPort > 0 && declaredPort <= 65535 ? quint16(declaredPort) :
 senderPort;
 
     if (type == QLatin1String("hello")) {

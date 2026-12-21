@@ -69,6 +69,16 @@ int main(int argc, char **argv)
     QImage rubles(chart->size(), QImage::Format_ARGB32_Premultiplied);
     chart->render(&rubles);
 
+    Client mixed = demo;
+    mixed.orders.append(Order{today, {}, 88888.0, OrderStatus::InProgress});
+    mixed.orders.append(Order{today, {}, 77777.0, OrderStatus::Cancelled});
+    mixed.orders.append(Order{today.addYears(1), {}, 99999.0, OrderStatus::Completed});
+    chart->setClients({mixed}, today);
+    QImage filteredRevenue(chart->size(), QImage::Format_ARGB32_Premultiplied);
+    chart->render(&filteredRevenue);
+    check(filteredRevenue == rubles, "Only completed orders up to today affect the revenue chart");
+    chart->setClients({demo}, today);
+
     if (!writeCache(path, 90.0, QDateTime::currentDateTimeUtc().addDays(-2))) return 2;
     cached->click();
     check(chart->rublesPerDollar() == 90 && quote->text().contains(QStringLiteral("устаревшие данные")),
@@ -85,5 +95,8 @@ int main(int argc, char **argv)
     const auto payload = chart->explanationData();
     check(payload.contains(QStringLiteral("order_counts")) && !payload.contains(QStringLiteral("rate")),
           "The count chart and its local explanation do not depend on rates");
+    demo.orders.append(Order{today.addYears(1), {}, 99999.0, OrderStatus::Cancelled});
+    chart->setClients({demo}, today);
+    check(chart->explanationData() == payload, "Cancelled orders do not count or shift the period");
     return ok ? 0 : 1;
 }

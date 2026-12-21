@@ -34,6 +34,7 @@ QByteArray xmlData(const QVector<Client> &clients)
             xml.writeTextElement("date", order.date.toString(Qt::ISODate));
             xml.writeTextElement("description", order.description);
             xml.writeTextElement("amount", QString::number(order.amount, 'g', 17));
+            xml.writeTextElement("status", orderStatusKey(order.status));
             xml.writeEndElement();
         }
         xml.writeEndElement();
@@ -64,7 +65,7 @@ QJsonArray readOrders(QXmlStreamReader &xml)
                     break;
                 }
                 order[field] = amount;
-            } else if (field == "date" || field == "description") {
+            } else if (field == "date" || field == "description" || field == "status") {
                 order[field] = value;
             } else {
                 xml.raiseError(QObject::tr("Неизвестное поле заказа."));
@@ -133,6 +134,16 @@ void warning(QWidget *parent, const QString &error)
 }
 }
 
+QByteArray ClientExchange::encodeXml(const QVector<Client> &clients)
+{
+    return xmlData(clients);
+}
+
+bool ClientExchange::decodeXml(const QByteArray &bytes, QVector<Client> &clients, QString &error)
+{
+    return parseXml(bytes, clients, error);
+}
+
 void exportClients(QWidget *parent, const QVector<Client> &clients, bool xml)
 {
     const QString suffix = xml ? "xml" : "json";
@@ -145,7 +156,7 @@ void exportClients(QWidget *parent, const QVector<Client> &clients, bool xml)
     QString error;
     if (xml) {
         QSaveFile file(path);
-        const QByteArray bytes = xmlData(clients);
+        const QByteArray bytes = ClientExchange::encodeXml(clients);
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
             error = file.errorString();
     } else {
@@ -180,7 +191,7 @@ bool importClients(QWidget *parent, QVector<Client> &clients)
                 ok = false;
                 error = file.errorString();
             } else {
-                ok = parseXml(bytes, clients, error);
+                ok = ClientExchange::decodeXml(bytes, clients, error);
             }
         }
     } else {
@@ -200,7 +211,7 @@ void compareClientFormats(QWidget *parent, const QVector<Client> &clients)
         records.append(client.toJson());
     const QByteArray json = QJsonDocument(QJsonObject{{"version", 1}, {"clients", records}})
         .toJson(QJsonDocument::Indented);
-    const QByteArray xml = xmlData(clients);
+    const QByteArray xml = ClientExchange::encodeXml(clients);
     QElapsedTimer timer;
     timer.start();
     QVector<Client> jsonClients;
@@ -210,7 +221,7 @@ void compareClientFormats(QWidget *parent, const QVector<Client> &clients)
     timer.restart();
     QVector<Client> xmlClients;
     QString error;
-    if (!parseXml(xml, xmlClients, error))
+    if (!ClientExchange::decodeXml(xml, xmlClients, error))
         return warning(parent, error);
     const auto xmlTime = timer.nsecsElapsed();
     QMessageBox::information(parent, QObject::tr("Сравнение JSON и XML"),

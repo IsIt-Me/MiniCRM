@@ -34,6 +34,9 @@ bool isClientObject(const QJsonObject &object)
         const auto date = fields.value(QStringLiteral("date"));
         const auto description = fields.value(QStringLiteral("description"));
         const auto amount = fields.value(QStringLiteral("amount"));
+        const auto status = fields.value(QStringLiteral("status"));
+        if (!status.isUndefined() && !status.isString())
+            return false;
         if (!date.isString() || !QDate::fromString(date.toString(), Qt::ISODate).isValid()
             || !description.isString() || !amount.isDouble() || !std::isfinite(amount.toDouble()))
             return false;

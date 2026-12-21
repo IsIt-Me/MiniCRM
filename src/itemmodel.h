@@ -41,6 +41,7 @@ public:
     // --- API для главного окна ---
     int addClient(const Client &client);
     Client client(int row) const;
+    bool setClientOrders(const QModelIndex &index, QList<Order> orders);
     void removeClient(int row);
     void clearAll();
     void setClients(const QVector<Client> &clients);

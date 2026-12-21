@@ -1,8 +1,10 @@
 #include "databasetab.h"
 #include "postgresstartup.h"
+#include "adminsettings.h"
 
 #include <QDebug>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
@@ -16,12 +18,20 @@
 #include <QSqlRecord>
 #include <QSqlTableModel>
 #include <QTableView>
+#include <QTimer>
 #include <QUuid>
 #include <QVBoxLayout>
 
+class SqlTableView final : public QTableView
+{
+public:
+    using QTableView::QTableView;
+    bool hasActiveEditor() const { return state() == EditingState; }
+};
+
 DatabaseTab::DatabaseTab(ReadClients read, WriteClients write, QWidget *parent)
     : QWidget(parent), m_read(std::move(read)), m_write(std::move(write)),
-      m_connectionName(QUuid::createUuid().toString()), m_table(new QTableView(this)),
+      m_connectionName(QUuid::createUuid().toString()), m_table(new SqlTableView(this)),
       m_search(new QLineEdit(this))
 {
     auto *layout = new QVBoxLayout(this);
@@ -55,6 +65,19 @@ DatabaseTab::DatabaseTab(ReadClients read, WriteClients write, QWidget *parent)
     });
     addButton(tr("Сохранить правки"), [this] { if (m_model) commitEdits(); });
     addButton(tr("Отменить правки"), [this] { if (m_model) { m_model->revertAll(); filter(); } });
+    m_refreshButton = new QPushButton(tr("Обновить данные"), this);
+    m_refreshButton->setEnabled(false);
+    // A mouse click must not close an editor before the refresh guard can see it.
+    m_refreshButton->setFocusPolicy(Qt::TabFocus);
+    buttons->addWidget(m_refreshButton);
+    m_refreshStatus = new QLabel(this);
+    layout->addWidget(m_refreshStatus);
+    connect(m_refreshButton, &QPushButton::clicked, this, [this] { refresh(false); });
+    auto *refreshTimer = new QTimer(this);
+    refreshTimer->setInterval(30000);
+    connect(refreshTimer, &QTimer::timeout, this, [this] { refresh(true); });
+    refreshTimer->start();
+
     auto *transfer = new QHBoxLayout;
     layout->addLayout(transfer);
     auto *uploadButton = new QPushButton(tr("Добавить карточки в PostgreSQL"), this);
@@ -80,21 +103,57 @@ bool DatabaseTab::connectDatabase()
 {
     if (m_model)
         return true;
-    const auto startupError = prepareLocalPostgres();
+    const auto profile = AdminSettings::database();
+    const auto startupError = prepareLocalPostgres(profile.has_value());
     if (!startupError.isEmpty()) {
         report(startupError);
         return false;
     }
     if (!m_database.isValid())
         m_database = QSqlDatabase::addDatabase("QPSQL", m_connectionName);
-    m_database.setHostName(qEnvironmentVariable("PGHOST", "localhost"));
-    m_database.setPort(qEnvironmentVariable("PGPORT", "5432").toInt());
-    m_database.setUserName(qEnvironmentVariable("PGUSER", "postgres"));
-    m_database.setDatabaseName(qEnvironmentVariable("PGDATABASE", "minicrm"));
     m_database.setConnectOptions("connect_timeout=5");
-    applyLocalPostgresPassword(m_database);
-    if (!m_database.open()) {
-        report(m_database.lastError().text());
+    m_database.setPassword({});
+    if (profile) {
+        m_database.setHostName(profile->host);
+        m_database.setPort(profile->port);
+        m_database.setUserName(profile->user);
+        m_database.setDatabaseName(profile->database);
+        if (!profile->password.isEmpty())
+            m_database.setPassword(profile->password);
+    } else {
+        m_database.setHostName(qEnvironmentVariable("PGHOST", "localhost"));
+        m_database.setPort(qEnvironmentVariable("PGPORT", "5432").toInt());
+        m_database.setUserName(qEnvironmentVariable("PGUSER", "postgres"));
+        m_database.setDatabaseName(qEnvironmentVariable("PGDATABASE", "minicrm"));
+        applyLocalPostgresPassword(m_database);
+    }
+
+    bool opened = m_database.open();
+    if (!opened && profile && profile->password.isEmpty()) {
+        const auto error = m_database.lastError().text();
+        if (error.contains(QStringLiteral("password"), Qt::CaseInsensitive)
+            || error.contains(QStringLiteral("парол"), Qt::CaseInsensitive)) {
+            bool accepted = false;
+            const auto password = QInputDialog::getText(this, tr("Подключение PostgreSQL"),
+                tr("Пароль пользователя %1:").arg(profile->user), QLineEdit::Password, {}, &accepted);
+            if (!accepted)
+                return false;
+            opened = m_database.open(profile->user, password);
+        }
+    }
+    if (!opened) {
+        const auto error = m_database.lastError().text();
+#if defined(Q_OS_WIN)
+        if (!profile && m_database.port() == 55440
+            && (m_database.hostName() == QStringLiteral("127.0.0.1")
+                || m_database.hostName() == QStringLiteral("localhost"))
+            && (error.contains(QStringLiteral("connection refused"), Qt::CaseInsensitive)
+                || error.contains(QStringLiteral("10061")))) {
+            report(tr("PostgreSQL не запущен. Запустите сервер через PostgreSQL.bat и попробуйте снова.\n\n%1").arg(error));
+            return false;
+        }
+#endif
+        report(error);
         return false;
     }
     QSqlQuery query(m_database);
@@ -114,6 +173,7 @@ bool DatabaseTab::connectDatabase()
     m_model->setTable("minicrm_clients");
     m_model->setEditStrategy(QSqlTableModel::OnManualSubmit);
     m_table->setModel(m_model);
+    m_refreshButton->setEnabled(true);
     const QStringList labels{tr("Имя"), tr("Телефон"), tr("Email"), tr("Компания"), tr("Заметки")};
     for (int i = 0; i < labels.size(); ++i)
         m_model->setHeaderData(i + 1, Qt::Horizontal, labels[i]);
@@ -139,6 +199,39 @@ void DatabaseTab::filter()
     }
     if (!m_model->select())
         report(m_model->lastError().text());
+}
+
+void DatabaseTab::refresh(bool automatic)
+{
+    if (!m_model || !m_database.isOpen() || (automatic && (!isVisible() || !window()->isActiveWindow())))
+        return;
+    if (m_model->isDirty() || m_table->hasActiveEditor()) {
+        if (!automatic)
+            m_refreshStatus->setText(tr("Сохраните или отмените правки перед обновлением."));
+        return;
+    }
+
+    const QModelIndex current = m_table->currentIndex();
+    const int idColumn = m_model->fieldIndex("id");
+    const int column = current.column();
+    const QVariant id = current.isValid() && idColumn >= 0
+        ? m_model->index(current.row(), idColumn).data() : QVariant{};
+    // select() keeps the current SQL filter and does not change local cards.
+    if (!m_model->select()) {
+        m_refreshStatus->setText(tr("Не удалось обновить данные PostgreSQL."));
+        if (!automatic)
+            report(m_model->lastError().text());
+        return;
+    }
+    if (id.isValid()) {
+        for (int row = 0; row < m_model->rowCount(); ++row) {
+            if (m_model->index(row, idColumn).data() == id) {
+                m_table->setCurrentIndex(m_model->index(row, column));
+                break;
+            }
+        }
+    }
+    m_refreshStatus->setText(tr("Данные обновлены."));
 }
 
 bool DatabaseTab::commitEdits()
